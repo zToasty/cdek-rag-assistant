@@ -2,9 +2,9 @@ from fastapi import APIRouter
 
 from app.config import get_settings
 from app.graph.builder import build_agent_graph
+from app.llm.factory import create_llm_client
 from app.rag.retriever import VectorRetriever
 from app.schemas import ChatRequest, ChatResponse, Source
-
 
 router = APIRouter(tags=["chat"])
 
@@ -15,7 +15,13 @@ retriever = VectorRetriever.from_data_dir(
     persist_dir=settings.storage_dir / "chroma",
     embedding_model_name=settings.embedding_model,
 )
-agent_graph = build_agent_graph(retriever)
+
+llm_client = create_llm_client(settings)
+
+agent_graph = build_agent_graph(
+    retriever=retriever,
+    llm_client=llm_client,
+)
 
 
 @router.post("/chat", response_model=ChatResponse)

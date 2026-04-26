@@ -1,9 +1,10 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
-from app.domain import detect_country, get_country_display_name
+from app.domain import detect_country
 from app.graph.state import AgentState, AgentStateUpdate, SourceDict
+from app.llm.base import LLMClient
+from app.prompts.templates import build_rag_prompt
 from app.rag.retriever import Retriever
-
 
 
 def resolve_country_node(state: AgentState) -> AgentStateUpdate:
@@ -53,39 +54,14 @@ def ask_clarification_node(state: AgentState) -> AgentStateUpdate:
     }
 
 
-def generate_stub_answer_node(state: AgentState) -> AgentStateUpdate:
-    country = state.get("country")
-    effective_question = state.get("effective_question")
-
-    if country is None:
-        return {
-            "answer": (
-                "Уточните, пожалуйста, для какой страны вас интересуют правила "
-                "международной стажировки: Германия или Франция?"
-            ),
-            "sources": [],
-            "needs_clarification": True,
-        }
-
-    country_name = get_country_display_name(country)
-
-    return {
-        "answer": (
-            f"Страна определена: {country_name}. "
-            f"Вопрос для будущего RAG-поиска: {effective_question!r}."
-        ),
-        "sources": [],
-        "needs_clarification": False,
-    }
-
-
-def create_retrieval_stub_answer_node(
+def create_rag_answer_node(
     retriever: Retriever,
-) -> Callable[[AgentState], AgentStateUpdate]:
-    def generate_retrieval_stub_answer_node(state: AgentState) -> AgentStateUpdate:
+    llm_client: LLMClient,
+) -> Callable[[AgentState], Awaitable[AgentStateUpdate]]:
+    async def generate_rag_answer_node(state: AgentState) -> AgentStateUpdate:
         country = state.get("country")
         effective_question = (
-            state.get("effective_question") 
+            state.get("effective_question")
             or state.get("user_message", "")
         )
 
@@ -114,30 +90,25 @@ def create_retrieval_stub_answer_node(
             for item in retrieved_chunks
         ]
 
-        country_name = get_country_display_name(country)
-
         if not retrieved_chunks:
             return {
-                "answer": (
-                    f"Страна определена: {country_name}. "
-                    "Но в базе знаний не найдено релевантной информации для ответа "
-                    "на этот вопрос."
-                ),
+                "answer": "В базе знаний нет информации для ответа на этот вопрос.",
                 "sources": [],
                 "needs_clarification": False,
             }
 
-        source_names = ", ".join(source.get("file", "unknown") for source in sources)
+        prompt = build_rag_prompt(
+            question=effective_question,
+            country=country,
+            retrieved_chunks=retrieved_chunks,
+        )
+
+        answer = await llm_client.generate(prompt)
 
         return {
-            "answer": (
-                f"Страна определена: {country_name}. "
-                f"Найдены релевантные источники для вопроса: {effective_question!r}. "
-                f"Источники: {source_names}. "
-                "На следующем этапе ответ будет сформирован через LLM строго по этим источникам."
-            ),
+            "answer": answer,
             "sources": sources,
             "needs_clarification": False,
         }
 
-    return generate_retrieval_stub_answer_node
+    return generate_rag_answer_node
