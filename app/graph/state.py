@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from app.domain import Country
 
@@ -23,3 +23,5 @@ class AgentState(TypedDict, total=False):
     answer: str
     sources: list[SourceDict]
     needs_clarification: bool
+
+AgentStateUpdate = dict[str, Any]

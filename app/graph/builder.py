@@ -3,19 +3,23 @@ from langgraph.graph import END, START, StateGraph
 
 from app.graph.nodes import (
     ask_clarification_node,
-    generate_stub_answer_node,
+    create_retrieval_stub_answer_node,
     resolve_country_node,
     route_after_country_resolution,
 )
 from app.graph.state import AgentState
+from app.rag.retriever import Retriever
 
-
-def build_agent_graph():
+def build_agent_graph(retriever: Retriever):
     workflow = StateGraph(AgentState)
 
     workflow.add_node("resolve_country", resolve_country_node)
     workflow.add_node("ask_clarification", ask_clarification_node)
-    workflow.add_node("generate_answer", generate_stub_answer_node)
+    
+    workflow.add_node(
+        "generate_answer",
+        create_retrieval_stub_answer_node(retriever),
+    )
 
     workflow.add_edge(START, "resolve_country")
 
