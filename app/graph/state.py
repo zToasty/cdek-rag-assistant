@@ -18,6 +18,7 @@ class SourceDict(TypedDict, total=False):
 
 
 class AgentState(TypedDict, total=False):
+    session_id: str
     user_message: str
 
     # Short-term dialogue memory.

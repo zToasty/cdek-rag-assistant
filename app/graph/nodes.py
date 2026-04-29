@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+import logging
 
 from app.domain import detect_country
 from app.graph.state import AgentState, AgentStateUpdate, MessageDict, SourceDict
@@ -8,25 +9,41 @@ from app.rag.retriever import Retriever
 
 
 MAX_HISTORY_MESSAGES = 6
+logger = logging.getLogger(__name__)
 
 
 def resolve_country_node(state: AgentState) -> AgentStateUpdate:
+    session_id = state.get("session_id", "unknown")
     user_message = state.get("user_message", "")
     detected_country = detect_country(user_message)
     current_country = state.get("country")
 
     if detected_country is not None:
+        logger.info(
+            "resolve_country session_id=%s detected_country=%s",
+            session_id,
+            detected_country,
+        )
         return {
             "country": detected_country,
             "needs_clarification": False,
         }
 
     if current_country is not None:
+        logger.info(
+            "resolve_country session_id=%s fallback_country=%s",
+            session_id,
+            current_country,
+        )
         return {
             "country": current_country,
             "needs_clarification": False,
         }
 
+    logger.info(
+        "resolve_country session_id=%s requires_clarification=true",
+        session_id,
+    )
     return {
         "country": None,
         "pending_question": user_message,
@@ -36,9 +53,18 @@ def resolve_country_node(state: AgentState) -> AgentStateUpdate:
 
 
 def route_after_country_resolution(state: AgentState) -> str:
+    session_id = state.get("session_id", "unknown")
     if state.get("needs_clarification"):
+        logger.info(
+            "route_after_country_resolution session_id=%s route=ask_clarification",
+            session_id,
+        )
         return "ask_clarification"
 
+    logger.info(
+        "route_after_country_resolution session_id=%s route=contextualize_question",
+        session_id,
+    )
     return "contextualize_question"
 
 
@@ -72,6 +98,7 @@ def create_contextualize_question_node(
     llm_client: LLMClient,
 ) -> Callable[[AgentState], Awaitable[AgentStateUpdate]]:
     async def contextualize_question_node(state: AgentState) -> AgentStateUpdate:
+        session_id = state.get("session_id", "unknown")
         country = state.get("country")
         user_message = state.get("user_message", "")
         pending_question = state.get("pending_question")
@@ -103,8 +130,12 @@ def create_contextualize_question_node(
         standalone_question = _clean_standalone_question(
             await llm_client.generate(prompt)
         )
-
-        print(f"[contextualizer] user={user_message!r} -> standalone={standalone_question!r}")
+        logger.info(
+            "contextualize_question session_id=%s country=%s standalone_question=%r",
+            session_id,
+            country,
+            standalone_question,
+        )
 
         if not standalone_question:
             standalone_question = (
@@ -125,6 +156,7 @@ def create_rag_answer_node(
     llm_client: LLMClient,
 ) -> Callable[[AgentState], Awaitable[AgentStateUpdate]]:
     async def generate_rag_answer_node(state: AgentState) -> AgentStateUpdate:
+        session_id = state.get("session_id", "unknown")
         country = state.get("country")
         standalone_question = (
             state.get("standalone_question")
@@ -146,6 +178,12 @@ def create_rag_answer_node(
             query=standalone_question,
             country=country,
             top_k=4,
+        )
+        logger.info(
+            "generate_rag_answer session_id=%s country=%s retrieved_chunks=%s",
+            session_id,
+            country,
+            len(retrieved_chunks),
         )
 
         sources: list[SourceDict] = [

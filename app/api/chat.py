@@ -1,4 +1,6 @@
-from fastapi import APIRouter
+import logging
+
+from fastapi import APIRouter, HTTPException
 
 from app.config import get_settings
 from app.graph.builder import build_agent_graph
@@ -7,6 +9,7 @@ from app.rag.retriever import VectorRetriever
 from app.schemas import ChatRequest, ChatResponse, Source
 
 router = APIRouter(tags=["chat"])
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
@@ -27,16 +30,27 @@ agent_graph = build_agent_graph(
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
-    result = await agent_graph.ainvoke(
-        {
-            "user_message": request.message,
-        },
-        config={
-            "configurable": {
-                "thread_id": request.session_id,
-            }
-        },
-    )
+    try:
+        result = await agent_graph.ainvoke(
+            {
+                "session_id": request.session_id,
+                "user_message": request.message,
+            },
+            config={
+                "configurable": {
+                    "thread_id": request.session_id,
+                }
+            },
+        )
+    except Exception:
+        logger.exception(
+            "chat_request_failed session_id=%s",
+            request.session_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to process chat request.",
+        ) from None
 
     return ChatResponse(
         answer=result.get("answer", "Не удалось сформировать ответ."),
