@@ -14,6 +14,7 @@ retriever = VectorRetriever.from_data_dir(
     data_dir=settings.data_dir,
     persist_dir=settings.storage_dir / "chroma",
     embedding_model_name=settings.embedding_model,
+    min_score=settings.retrieval_min_score,
 )
 
 llm_client = create_llm_client(settings)

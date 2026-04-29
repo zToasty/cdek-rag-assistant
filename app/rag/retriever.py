@@ -75,70 +75,6 @@ def tokenize(text: str) -> set[str]:
         if token not in STOPWORDS and len(token) > 1
     }
 
-
-class SimpleRetriever:
-    """
-    Baseline keyword-based retriever.
-
-    It is kept mostly for lightweight unit tests and as a fallback example.
-    The production path uses VectorRetriever.
-    """
-
-    def __init__(self, chunks: list[TextChunk]) -> None:
-        self._chunks = chunks
-
-    @classmethod
-    def from_data_dir(cls, data_dir: Path) -> "SimpleRetriever":
-        documents = load_text_documents(data_dir)
-        chunks = split_documents(documents)
-        return cls(chunks)
-
-    def retrieve(
-        self,
-        query: str,
-        country: Country,
-        top_k: int = 4,
-    ) -> list[RetrievedChunk]:
-        if top_k <= 0:
-            return []
-
-        query_tokens = tokenize(query)
-
-        if not query_tokens:
-            return []
-
-        scored_chunks: list[RetrievedChunk] = []
-
-        for chunk in self._chunks:
-            if chunk.country is not None and chunk.country != country:
-                continue
-
-            chunk_tokens = tokenize(chunk.text)
-
-            if not chunk_tokens:
-                continue
-
-            matched_tokens = query_tokens & chunk_tokens
-
-            if not matched_tokens:
-                continue
-
-            score = len(matched_tokens) / len(query_tokens)
-
-            scored_chunks.append(
-                RetrievedChunk(
-                    chunk=chunk,
-                    score=score,
-                )
-            )
-
-        return sorted(
-            scored_chunks,
-            key=lambda item: item.score,
-            reverse=True,
-        )[:top_k]
-
-
 class VectorRetriever:
     """
     Semantic retriever based on sentence-transformers embeddings and ChromaDB.
@@ -153,9 +89,11 @@ class VectorRetriever:
         self,
         vector_store: ChromaVectorStore,
         embeddings: SentenceTransformerEmbeddings,
+        min_score: float = 0.05,
     ) -> None:
         self._vector_store = vector_store
         self._embeddings = embeddings
+        self._min_score = min_score
 
     @classmethod
     def from_data_dir(
@@ -163,6 +101,7 @@ class VectorRetriever:
         data_dir: Path,
         persist_dir: Path,
         embedding_model_name: str,
+        min_score: float = 0.05,
         rebuild_index: bool = True,
     ) -> "VectorRetriever":
         documents = load_text_documents(data_dir)
@@ -182,6 +121,7 @@ class VectorRetriever:
         return cls(
             vector_store=vector_store,
             embeddings=embeddings,
+            min_score=min_score,
         )
 
     def retrieve(
@@ -205,7 +145,13 @@ class VectorRetriever:
         filtered_candidates = [
             candidate
             for candidate in candidates
-            if candidate.chunk.country is None or candidate.chunk.country == country
+            if (
+                candidate.score >= self._min_score
+                and (
+                    candidate.chunk.country is None
+                    or candidate.chunk.country == country
+                )
+            )
         ]
 
         return [

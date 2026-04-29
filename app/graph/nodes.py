@@ -1,37 +1,36 @@
 from collections.abc import Awaitable, Callable
 
 from app.domain import detect_country
-from app.graph.state import AgentState, AgentStateUpdate, SourceDict
+from app.graph.state import AgentState, AgentStateUpdate, MessageDict, SourceDict
 from app.llm.base import LLMClient
-from app.prompts.templates import build_rag_prompt
+from app.prompts.templates import build_contextualization_prompt, build_rag_prompt
 from app.rag.retriever import Retriever
+
+
+MAX_HISTORY_MESSAGES = 6
 
 
 def resolve_country_node(state: AgentState) -> AgentStateUpdate:
     user_message = state.get("user_message", "")
     detected_country = detect_country(user_message)
     current_country = state.get("country")
-    pending_question = state.get("pending_question")
 
     if detected_country is not None:
         return {
             "country": detected_country,
-            "pending_question": None,
-            "effective_question": pending_question or user_message,
             "needs_clarification": False,
         }
 
     if current_country is not None:
         return {
             "country": current_country,
-            "effective_question": user_message,
             "needs_clarification": False,
         }
 
     return {
         "country": None,
         "pending_question": user_message,
-        "effective_question": None,
+        "standalone_question": None,
         "needs_clarification": True,
     }
 
@@ -40,7 +39,7 @@ def route_after_country_resolution(state: AgentState) -> str:
     if state.get("needs_clarification"):
         return "ask_clarification"
 
-    return "generate_answer"
+    return "contextualize_question"
 
 
 def ask_clarification_node(state: AgentState) -> AgentStateUpdate:
@@ -54,14 +53,82 @@ def ask_clarification_node(state: AgentState) -> AgentStateUpdate:
     }
 
 
+def _clean_standalone_question(raw_text: str) -> str:
+    cleaned = raw_text.strip()
+
+    for prefix in (
+        "Самостоятельный вопрос:",
+        "Итоговый самостоятельный вопрос:",
+        "Вопрос:",
+        "Ответ:",
+    ):
+        if cleaned.lower().startswith(prefix.lower()):
+            cleaned = cleaned[len(prefix):].strip()
+
+    return cleaned.strip("\"'«» ")
+
+
+def create_contextualize_question_node(
+    llm_client: LLMClient,
+) -> Callable[[AgentState], Awaitable[AgentStateUpdate]]:
+    async def contextualize_question_node(state: AgentState) -> AgentStateUpdate:
+        country = state.get("country")
+        user_message = state.get("user_message", "")
+        pending_question = state.get("pending_question")
+        messages = state.get("messages", [])
+        last_standalone_question = state.get("last_standalone_question")
+
+        if country is None:
+            return {
+                "standalone_question": user_message,
+            }
+
+        if (
+            not messages
+            and pending_question is None
+            and last_standalone_question is None
+        ):
+            return {
+                "standalone_question": user_message,
+            }
+
+        prompt = build_contextualization_prompt(
+            user_message=user_message,
+            country=country,
+            messages=messages,
+            pending_question=pending_question,
+            last_standalone_question=last_standalone_question,
+        )
+
+        standalone_question = _clean_standalone_question(
+            await llm_client.generate(prompt)
+        )
+
+        print(f"[contextualizer] user={user_message!r} -> standalone={standalone_question!r}")
+
+        if not standalone_question:
+            standalone_question = (
+                pending_question
+                or last_standalone_question
+                or user_message
+            )
+
+        return {
+            "standalone_question": standalone_question,
+        }
+
+    return contextualize_question_node
+
+
 def create_rag_answer_node(
     retriever: Retriever,
     llm_client: LLMClient,
 ) -> Callable[[AgentState], Awaitable[AgentStateUpdate]]:
     async def generate_rag_answer_node(state: AgentState) -> AgentStateUpdate:
         country = state.get("country")
-        effective_question = (
-            state.get("effective_question")
+        standalone_question = (
+            state.get("standalone_question")
+            or state.get("effective_question")
             or state.get("user_message", "")
         )
 
@@ -76,7 +143,7 @@ def create_rag_answer_node(
             }
 
         retrieved_chunks = retriever.retrieve(
-            query=effective_question,
+            query=standalone_question,
             country=country,
             top_k=4,
         )
@@ -95,20 +162,53 @@ def create_rag_answer_node(
                 "answer": "В базе знаний нет информации для ответа на этот вопрос.",
                 "sources": [],
                 "needs_clarification": False,
+                "pending_question": None,
+                "last_standalone_question": standalone_question,
             }
 
         prompt = build_rag_prompt(
-            question=effective_question,
+            question=standalone_question,
             country=country,
             retrieved_chunks=retrieved_chunks,
         )
 
         answer = await llm_client.generate(prompt)
+        
+        if not answer:
+            answer = "Не удалось сформировать ответ по найденному контексту."
 
         return {
             "answer": answer,
             "sources": sources,
             "needs_clarification": False,
+            "pending_question": None,
+            "last_standalone_question": standalone_question,
         }
 
     return generate_rag_answer_node
+
+
+def save_turn_node(state: AgentState) -> AgentStateUpdate:
+    user_message = state.get("user_message", "")
+    answer = state.get("answer", "")
+    messages = list(state.get("messages", []))
+
+    if user_message:
+        messages.append(
+            MessageDict(
+                role="user",
+                content=user_message,
+            )
+        )
+
+    if answer:
+        messages.append(
+            MessageDict(
+                role="assistant",
+                content=answer,
+            )
+        )
+
+    return {
+        "messages": messages[-MAX_HISTORY_MESSAGES:],
+    }
