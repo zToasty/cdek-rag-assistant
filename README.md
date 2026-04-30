@@ -244,23 +244,6 @@ docker-compose down -v
 docker-compose up -d --build
 ```
 
-## 🧪 Тестирование
-
-### Unit-тесты
-
-```bash
-source .venv/bin/activate
-pytest
-```
-
-### TDD
-
-Запуск тестов с подробным отчётом:
-
-```bash
-pytest -v --tb=short
-```
-
 ## 📁 Структура проекта
 
 ```
@@ -275,7 +258,7 @@ cdek-rag-assistant/
 │   │   ├── state.py  # Состояние графа
 │   │   └── builder.py# Сборщик графа
 │   ├── llm/          # LLM клиенты
-│   │   ├── base.py       # ЛЛЛ протокол
+│   │   ├── base.py       # LLM протокол
 │   │   ├── factory.py    # Фабрика клиентов
 │   │   ├── mock_client.py# Mock клиент
 │   │   ├── ollama_client.py # Ollama клиент
@@ -286,7 +269,7 @@ cdek-rag-assistant/
 │   │   ├── embeddings.py # Эмбеддинги
 │   │   ├── loader.py    # Загрузка документов
 │   │   ├── retriever.py # Retriever
-│   │   ├── splitter.py  # Сплаттер документов
+│   │   ├── splitter.py  # Сплиттер документов
 │   │   └── vector_store.py # Векторное хранилище
 │   ├── schemas.py    # Pydantic схемы
 │   └── main.py       # FastAPI приложение
@@ -364,52 +347,12 @@ logging.basicConfig(
 )
 ```
 
-### Hot-reloading
-
-Разработчикам рекомендуется использовать:
-
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-
-## 🤝 Вклад в проект
-
-1. Fork репозиторий
-2. Создайте `feature-branch`
-3. Commit изменения с понятными сообщениями
-4. Push к ветке
-5. Создайте Pull Request
-
-## 📚 Лицензия
-
-Этот проект открыт для вклада и использования.
-
-## 🐛 Отладка
-
-### Проверка загрузки базы знаний
-
-```bash
-# Проверка количества chunk'ов в хранилище
-python -c "from app.rag.loader import load_text_documents; docs = load_text_documents(Path('data')); print(f'Загружено документов: {len(docs)}')"
-```
-
-### Оффлайн режим
-
-Для отладки без внешних зависимостей используйте `LLM_PROVIDER=mock`.
-
-### Диагностика проблем с RAG
-
-```bash
-# Проверка подключения хранилища
-docker-compose exec api python -c "from app.rag.vector_store import ChromaVectorStore; print(ChromaVectorStore.from_data_dir(...))"
-```
-
 ## ❓ FAQ
 
 ### Q: Как переключиться на OpenAI?
 **A**: Установите `LLM_PROVIDER=openai` в `.env` и добавьте `OPENAI_API_KEY`.
 
-### Q: Bазовая информация не сохраняется?
+### Q: Базовая информация не сохраняется?
 **A**: Убедитесь, что папка `storage` существует и имеет права на запись.
 
 ### Q: Как добавить новый документ?
@@ -420,23 +363,3 @@ docker-compose exec api python -c "from app.rag.vector_store import ChromaVector
 
 ### Q: Могу ли я использовать другой LLM?
 **A**: Да, если ваш LLM совместим с Ollama API или OpenAI API, используйте соответствующий провайдер.
-
-## 📊 Метрики производительности
-
-При использовании Mock LLM:
-- Задержка: ~10-50ms
-- QPS: ~1000+
-
-При использовании Ollama/GPT:
-- Задержка: ~2-5s (зависит от модели)
-- QPS: ~0.1-0.5
-
-## 📜 Примечания
-
-- Модели эмбеддингов загружаются при первом запуске
-- Хранилище векторов сохраняется в папке `storage/chroma`
-- При изменении данных в `data/` требуется пересоздание индекса
-
-## 📞 Контакты
-
-При возникновении вопросов или проблем, пожалуйста, создайте issue или PR.
