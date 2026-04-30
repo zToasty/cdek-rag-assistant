@@ -9,8 +9,8 @@ services:
     env_file:
       - .env
     environment:
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
     volumes:
       - ./storage:/app/storage
     restart: unless-stopped

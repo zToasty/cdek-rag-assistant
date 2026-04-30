@@ -10,14 +10,24 @@
 ### Технологии
 
 - **Backend**: FastAPI
-- **RAG-фреймворк**: LangGraph
-- **Векторная хранилище**: ChromaDB
+- **Оркестрация агента**: LangGraph
+- **RAG**: semantic retrieval + ChromaDB + Sentence Transformers
 - **Embeddings**: Sentence Transformers (multilingual)
 - **LLM провайдеры**:
   - Mock (оффлайн режим без API ключей)
   - Ollama (локальные LLM)
   - OpenAI-compatible API
 - **Python**: 3.12+
+
+## ⚠️ Ограничения
+
+- История диалога хранится в памяти процесса через LangGraph checkpointer. После перезапуска сервиса история очищается.
+- При первом запуске embedding-модель Sentence Transformers может скачиваться из HuggingFace.
+- Если модель уже скачана, можно запускать сервис в offline-режиме через `HF_HUB_OFFLINE=1` и `TRANSFORMERS_OFFLINE=1`.
+- Качество ответов зависит от выбранного LLM-провайдера. Режим `mock` нужен только для проверки пайплайна.
+- OpenRouter/free можно использовать как OpenAI-compatible API, но качество бесплатных моделей может быть нестабильным.
+
+
 
 ## 🚀 Быстрый старт
 
@@ -141,23 +151,25 @@ RETRIEVAL_MIN_SCORE=0.05
 
 ### Примеры использования
 
-#### Пример 1: Простой вопрос
+#### Пример 1: Неоднозначный вопрос
+
+Если пользователь спрашивает о правилах стажировки, но не указывает страну, бот не делает предположений и задаёт уточняющий вопрос.
 
 ```bash
 curl -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{
     "session_id": "user-1",
-    "message": "Сколько длится стажировка?"
+    "message": "Какие документы нужны для стажировки?"
   }'
 ```
 
 **Ответ:**
 ```json
 {
-  "answer": "Программа международной стажировки CdeKStart открыта для студентов последних курсов. Отбор проходит в два этапа: тестирование и собеседование.",
+  "answer": "Уточните, пожалуйста, для какой страны вас интересуют правила международной стажировки: Германия или Франция?",
   "sources": [],
-  "needs_clarification": false
+  "needs_clarification": true
 }
 ```
 
@@ -168,39 +180,35 @@ curl -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{
     "session_id": "user-1",
-    "message": "Какие документы нужны для стажировки?"
+    "message": "Для Германии"
   }'
 ```
 
-**Ответ (если страна не определена):**
+**Ответ:**
 ```json
 {
-  "answer": "Уточните, пожалуйста, для какой страны вас интересуют правила международной стажировки: Германия или Франция?",
-  "sources": [],
-  "needs_clarification": true
+  "answer": "Для участия необходимо заполнить анкету на сайте и приложить резюме. Для пребывания в Германии свыше 90 дней требуется виза типа D.",
+  "sources": [
+    {
+      "file": "germany_rules.txt",
+      "chunk_id": "germany_rules.txt:0",
+      "score": 0.724
+    },
+    {
+      "file": "general_info.txt",
+      "chunk_id": "general_info.txt:0",
+      "score": 0.4166
+    }
+  ],
+  "needs_clarification": false
 }
 ```
 
-#### Пример 3: Диалог с уточнением
+#### Пример 3: Контекстный вопрос в той же сессии
 
+После уточнения страны бот сохраняет контекст сессии. Поэтому короткий вопрос вроде `"А стипендия?"` будет интерпретирован как вопрос о текущей стране.
 ```bash
-# Первый запрос
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "user-1",
-    "message": "Какие документы нужны для стажировки?"
-  }'
 
-# Уточнение страны
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "user-1",
-    "message": "Для Германии"
-  }'
-
-# Второй вопрос по той же теме
 curl -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{
@@ -209,13 +217,31 @@ curl -X POST http://localhost:8000/chat \
   }'
 ```
 
+**Пример ответа:**
+```json
+{
+  "answer": "Ставка стипендии в Германии составляет 1200 евро в месяц.",
+  "sources": [
+    {
+      "file": "germany_rules.txt",
+      "chunk_id": "germany_rules.txt:0",
+      "score": 0.58
+    }
+  ],
+  "needs_clarification": false
+}
+```
+
 ## 🐳 Docker
 
 ### Запуск через docker-compose
 
 ```bash
 # Build и start
-docker-compose up -d --build
+docker-compose up --build
+
+# Для запуска в фоне
+docker-compose up --build -d
 
 # Проверка работы
 docker-compose ps
@@ -287,42 +313,6 @@ cdek-rag-assistant/
 └── README.md         # Документация
 ```
 
-## 🎮 Работа с диалоговым контекстом
-
-### Сессии
-
-Каждая сессия хранит историю сообщений (максимум 6 последних) и поддерживает контекстный диалог:
-
-- Уникальный `session_id` для каждого диалога
-- Автоматическое запоминание последней темы
-- Поддержка "коротких" вопросов ("А стипендия?", "А налог?")
-- Смена стран в диалоге
-
-### Пример сессии
-
-```bash
-# Начало диалога
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "session-abc-123",
-    "message": "Работаю стажером во Франции, подскажи, есть ли жилье?"
-  }'
-
-# Ответ
-# ...
-
-# Вопрос о налоге
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "session-abc-123",
-    "message": "А налог?"
-  }'
-
-# Ассистент запомнит контекст и ответит о налоге на стипендию во Франции
-```
-
 ## 🔧 Разработка
 
 ### Добавление нового документа
@@ -336,24 +326,16 @@ docker-compose down
 docker-compose up -d --build
 ```
 
-### Логирование
-
-Логирование настроено по умолчанию на уровне INFO:
-
-```python
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-```
-
 ## ❓ FAQ
 
 ### Q: Как переключиться на OpenAI?
 **A**: Установите `LLM_PROVIDER=openai` в `.env` и добавьте `OPENAI_API_KEY`.
 
-### Q: Базовая информация не сохраняется?
-**A**: Убедитесь, что папка `storage` существует и имеет права на запись.
+### Q: Контекст диалога сохраняется после перезапуска сервиса?
+**A**: Нет. В текущей версии история диалога хранится в памяти процесса через LangGraph checkpointer. После перезапуска сервиса история очищается.
+
+### Q: Что хранится в папке `storage/`?
+**A**: В `storage/` сохраняется локальное векторное хранилище ChromaDB. Если нужно пересоздать индекс, можно удалить эту папку и перезапустить сервис.
 
 ### Q: Как добавить новый документ?
 **A**: Положите файл `.txt` в `data/` и пересоздайте индексы.
