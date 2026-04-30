@@ -275,42 +275,42 @@ docker-compose up -d --build
 ```
 cdek-rag-assistant/
 ├── app/
-│   ├── api/          # API endpoints
-│   │   └── chat.py   # Chat endpoint
-│   ├── config.py     # Конфигурация
-│   ├── domain.py     # Доменные типы (страны)
-│   ├── graph/        # LangGraph агенты
-│   │   ├── nodes.py  # Графические узлы
-│   │   ├── state.py  # Состояние графа
-│   │   └── builder.py# Сборщик графа
-│   ├── llm/          # LLM клиенты
-│   │   ├── base.py       # LLM протокол
-│   │   ├── factory.py    # Фабрика клиентов
-│   │   ├── mock_client.py# Mock клиент
-│   │   ├── ollama_client.py # Ollama клиент
-│   │   └── openai_client.py # OpenAI клиент
-│   ├── prompts/      # Промпты
-│   │   └── templates.py # Шаблоны
-│   ├── rag/          # RAG компоненты
-│   │   ├── embeddings.py # Эмбеддинги
-│   │   ├── loader.py    # Загрузка документов
-│   │   ├── retriever.py # Retriever
-│   │   ├── splitter.py  # Сплиттер документов
-│   │   └── vector_store.py # Векторное хранилище
-│   ├── schemas.py    # Pydantic схемы
-│   └── main.py       # FastAPI приложение
-├── data/             # Документы базы знаний
+│   ├── api/                  # API endpoints
+│   │   └── chat.py               # Chat endpoint
+│   ├── config.py             # Конфигурация
+│   ├── domain.py             # Доменные типы (страны)
+│   ├── graph/                # LangGraph агенты
+│   │   ├── nodes.py              # Графические узлы
+│   │   ├── state.py              # Состояние графа
+│   │   └── builder.py            # Сборщик графа
+│   ├── llm/                  # LLM клиенты
+│   │   ├── base.py               # LLM протокол
+│   │   ├── factory.py            # Фабрика клиентов
+│   │   ├── mock_client.py        # Mock клиент
+│   │   ├── ollama_client.py      # Ollama клиент
+│   │   └── openai_client.py      # OpenAI клиент
+│   ├── prompts/              # Промпты
+│   │   └── templates.py          # Шаблоны
+│   ├── rag/                  # RAG компоненты
+│   │   ├── embeddings.py         # Эмбеддинги
+│   │   ├── loader.py             # Загрузка документов
+│   │   ├── retriever.py          # Retriever
+│   │   ├── splitter.py           # Сплиттер документов
+│   │   └── vector_store.py       # Векторное хранилище
+│   ├── schemas.py            # Pydantic схемы
+│   └── main.py               # FastAPI приложение
+├── data/                 # Документы базы знаний
 │   ├── benefits.txt
 │   ├── deadlines.txt
 │   ├── general_info.txt
 │   ├── germany_rules.txt
 │   └── france_rules.txt
-├── storage/          # Временные данные
-├── tests/            # Тесты
-├── Dockerfile        # Dockerfile для API
-├── docker-compose.yml
-├── pyproject.toml    # Зависимости
-└── README.md         # Документация
+├── storage/              # Временные данные
+├── tests/                # Тесты
+├── Dockerfile            # Dockerfile для API
+├── docker-compose.yml    # Docker Compose файл
+├── pyproject.toml        # Зависимости
+└── README.md             # Документация
 ```
 
 ## 🔧 Разработка
